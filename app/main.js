@@ -1597,7 +1597,7 @@ const trimBar = () => {
   const { scaleFactor } = screen.getDisplayMatching(bar.getBounds());
   trim(bar, layout.last, scaleFactor, driver.resize);
 };
-function position(size) {
+function applySize(size) {
   const bounds = bar.getBounds();
   const next = layout.fit(screen, bounds, size);
   if (Object.keys(next).some((key) => next[key] !== bounds[key])) {
@@ -1606,6 +1606,22 @@ function position(size) {
   }
   // macOS draws the shadow from the shape of the window's contents.
   if (mac) bar.invalidateShadow();
+}
+// A window that's out of the way for a picture keeps its size for later. Moving
+// it now would only be seen as the bar flickering back in, and the size it asks
+// for on the way back is the one worth wearing.
+let waitingSize;
+function position(size) {
+  if (!bar.isVisible()) {
+    waitingSize = { size };
+    return;
+  }
+  applySize(size);
+}
+function settled() {
+  const waiting = waitingSize;
+  waitingSize = undefined;
+  if (waiting) applySize(waiting.size);
 }
 // The icon, the shortcut and a second launch all lead here.
 function open() {
@@ -1699,6 +1715,7 @@ async function show({ listen = true } = {}) {
   if (bar.isDestroyed()) return;
   // Hyprland gives the keyboard to a window that appears, not to one that asks.
   if (driver.hypr && bar.isVisible() && !bar.isFocused()) bar.hide();
+  settled();
   bar.show();
   bar.focus();
   guard.access.warm?.();
@@ -4659,7 +4676,12 @@ else
     bar = windowFor("bar", compact);
     if (windows) trueFocus(bar, () => driver.active());
     toBar = mail(bar.webContents);
-    visibility = new Visibility(bar, driver, driver.leaving && barLeaves);
+    visibility = new Visibility(
+      bar,
+      driver,
+      driver.leaving && barLeaves,
+      settled,
+    );
     if (waylandOnly)
       bar.on("blur", () => {
         previous = undefined;
