@@ -82,6 +82,7 @@ const {
   WhisperUnavailable,
 } = require("./local-services");
 const { WhisperServer } = require("./whisper");
+const { folder, isSourceRun } = require("./programs");
 const { Wake } = require("./wake");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
@@ -295,15 +296,21 @@ let bar,
   stopActiveWatch;
 // A custom port means someone runs their own speech server.
 let whisper = null;
+// A checkout started by the `electron` binary reports itself as packaged, so
+// `process.defaultApp` is what tells a build from a checkout here.
+const sourceRun = isSourceRun({
+  packaged: app.isPackaged,
+  defaultApp: process.defaultApp,
+});
 const packagedPrograms = (name) =>
-  app.isPackaged
-    ? path.join(process.resourcesPath, name)
-    : path.join(
-        __dirname,
-        "../vendor",
-        name,
-        (mac ? "mac" : windows ? "win" : "linux") + "-" + process.arch,
-      );
+  folder({
+    source: sourceRun,
+    name,
+    platform: process.platform,
+    arch: process.arch,
+    resources: process.resourcesPath,
+    checkout: __dirname,
+  });
 function packagedWhisper() {
   if (waylandOnly || process.env.OPENSKY_WHISPER_PORT) return;
   const server = new WhisperServer(packagedPrograms("whisper"), {
@@ -311,7 +318,7 @@ function packagedWhisper() {
   });
   server.incomplete = !server.available();
   // From source, people may not have built it. An installed app always has it.
-  if (server.incomplete && !app.isPackaged) return;
+  if (server.incomplete && sourceRun) return;
   whisper = server;
   usePackagedWhisper(server, () => setUpBefore(config));
 }
